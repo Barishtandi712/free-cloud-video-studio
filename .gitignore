@@ -1,5 +1,6 @@
 node_modules/
 .env
+.env.*
 !.env.example
 *.log
 logs/
@@ -20,3 +21,5 @@ tmp/
 Thumbs.db
 .vscode/
 .idea/
+.venv/
+__pycache__/

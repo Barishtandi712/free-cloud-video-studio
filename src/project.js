@@ -3,7 +3,7 @@ const { createProject, createScene } = require("./scenes");
 const { getAudioSettings } = require("./audio");
 const { voiceoverConfig } = require("./voiceover");
 
-function buildProject(topic, sceneData) {
+function buildProject(topic, sceneData, options = {}) {
   if (!topic || !Array.isArray(sceneData) || sceneData.length === 0) {
     throw new Error("Topic and scenes are required");
   }
@@ -12,23 +12,25 @@ function buildProject(topic, sceneData) {
     createScene({
       id: index + 1,
       title: scene.title,
-      duration: scene.duration || 5,
-      visual: scene.visual,
+      duration: Number(scene.duration || 5),
+      visual: scene.visual ?? scene.visualPrompt,
       narration: scene.narration || "",
       language: scene.language || "Hindi"
     })
   );
 
+  const project = createProject(topic, scenes, options);
+
   return {
-    ...createProject(topic, scenes),
+    ...project,
     audio: getAudioSettings(),
     voiceover: voiceoverConfig,
     subtitles: true,
     advertisements: false,
     export: {
       format: "mp4",
-      resolution: "1080x1920",
-      fps: 30
+      resolution: project.resolution,
+      fps: project.fps
     }
   };
 }
