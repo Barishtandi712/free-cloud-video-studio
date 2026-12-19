@@ -1,9 +1,8 @@
 {
   "name": "free-cloud-video-studio",
-  "version": "0.1.0",
-  "description": "Free and open-source video automation workspace.",
-  "main": "index.js",
-  "scripts": {
-    "start": "node index.js"
-  }
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test" },
+  "dependencies": { "@netlify/blobs": "^9.1.0" }
 }
