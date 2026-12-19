@@ -1,46 +1,21 @@
-
 const http = require("http");
-
-const server = http.createServer((req, res) => {
-  res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-
-  res.end(`
-    <!DOCTYPE html>
-    <html lang="hi">
-    <head>
-      <meta name="viewport" content="width=device-width, initial-scale=1">
-      <title>Free Cloud Video Studio</title>
-      <style>
-        body { background:#101827; color:white; font-family:Arial; padding:25px; }
-        .box { max-width:500px; margin:40px auto; background:#1e293b; padding:25px; border-radius:15px; }
-        input, select, button { width:100%; padding:13px; margin:10px 0; box-sizing:border-box; border-radius:8px; }
-        button { background:#2563eb; color:white; border:0; font-weight:bold; }
-      </style>
-    </head>
-    <body>
-      <div class="box">
-        <h1>🎬 Free Cloud Video Studio</h1>
-        <p>अपना नया वीडियो प्रोजेक्ट बनाएँ</p>
-        <form action="/create" method="GET">
-          <input name="topic" placeholder="Video Topic" required>
-          <select name="language">
-            <option>Hindi</option>
-            <option>English</option>
-            <option>Both</option>
-          </select>
-          <select name="format">
-            <option>9:16 Shorts</option>
-            <option>16:9 YouTube</option>
-          </select>
-          <input name="duration" type="number" placeholder="Duration (seconds)" value="30">
-          <button type="submit">Create Project</button>
-        </form>
-      </div>
-    </body>
-    </html>
-  `);
+const fs = require("fs");
+const path = require("path");
+const crypto = require("crypto");
+const uploadDir = path.join(__dirname, "data", "uploads");
+fs.mkdirSync(uploadDir, { recursive: true });
+const records = new Map();
+function send(res, code, data, type = "application/json; charset=utf-8") { res.writeHead(code, { "Content-Type": type, "X-Content-Type-Options": "nosniff" }); res.end(type.startsWith("application/json") ? JSON.stringify(data) : data); }
+function body(req, max) { return new Promise((resolve, reject) => { const chunks=[]; let size=0; req.on("data", c => { size+=c.length; if(size>max){ reject(new Error("Upload too large")); req.destroy(); } else chunks.push(c); }); req.on("end",()=>resolve(Buffer.concat(chunks))); req.on("error",reject); }); }
+function safeName(value) { return path.basename(String(value || "upload")).replace(/[^a-zA-Z0-9._-]/g, "_").slice(0,100); }
+const page = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Free Cloud Video Studio</title><style>body{background:#101827;color:white;font:16px Arial;padding:20px}main{max-width:600px;margin:30px auto;background:#1e293b;padding:24px;border-radius:16px}label{display:block;margin:16px 0}input,select,button{box-sizing:border-box;width:100%;padding:12px;margin-top:8px;border-radius:8px}button{background:#2563eb;color:white;border:0;font-weight:bold}#status{white-space:pre-wrap}</style></head><body><main><h1>🎬 Free Cloud Video Studio</h1><p>Upload your script and voiceover to create a project draft.</p><label>Script (.txt)<input id="script" type="file" accept=".txt,text/plain"></label><label>Voiceover (.mp3, .wav, .m4a)<input id="voice" type="file" accept=".mp3,.wav,.m4a"></label><label>Format<select id="format"><option value="9:16">9:16 Shorts</option><option value="16:9">16:9 YouTube</option></select></label><label>Language<select id="language"><option>Hindi</option><option>English</option></select></label><button id="go">Upload and create draft</button><p id="status"></p><small>Limits: script 2 MB; audio 30 MB.</small></main><script>const out=document.getElementById("status");document.getElementById("go").onclick=async()=>{const s=document.getElementById("script").files[0],v=document.getElementById("voice").files[0];if(!s||!v){out.textContent="Choose both files first.";return;}try{out.textContent="Uploading script…";let r=await fetch("/api/script",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({filename:s.name,text:await s.text()})});let d=await r.json();if(!r.ok)throw Error(d.error);const scriptId=d.scriptId;out.textContent="Uploading voiceover…";r=await fetch("/api/voiceover?filename="+encodeURIComponent(v.name),{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:v});d=await r.json();if(!r.ok)throw Error(d.error);r=await fetch("/api/projects",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({scriptId,voiceoverId:d.voiceoverId,format:document.getElementById("format").value,language:document.getElementById("language").value})});d=await r.json();if(!r.ok)throw Error(d.error);out.textContent="Draft created: "+d.projectId+"\nStatus: "+d.status+"\nRendering is not connected yet."; }catch(e){out.textContent="Error: "+e.message;}};</script></body></html>`;
+const server = http.createServer(async (req,res)=>{
+ try { const url=new URL(req.url,"http://localhost");
+ if(req.method==="GET" && url.pathname==="/") return send(res,200,page,"text/html; charset=utf-8");
+ if(req.method==="POST" && url.pathname==="/api/script"){const p=JSON.parse((await body(req,2*1024*1024)).toString("utf8"));if(typeof p.text!=="string"||!p.text.trim())return send(res,400,{error:"Script text is required"});const id=crypto.randomUUID(),file=path.join(uploadDir,id+".txt");fs.writeFileSync(file,p.text,{flag:"wx"});records.set(id,{type:"script",file,filename:safeName(p.filename)});return send(res,201,{scriptId:id});}
+ if(req.method==="POST" && url.pathname==="/api/voiceover"){const filename=safeName(url.searchParams.get("filename")),ext=path.extname(filename).toLowerCase();if(![".mp3",".wav",".m4a"].includes(ext))return send(res,400,{error:"Unsupported audio format"});const data=await body(req,30*1024*1024);if(!data.length)return send(res,400,{error:"Voiceover is empty"});const id=crypto.randomUUID(),file=path.join(uploadDir,id+ext);fs.writeFileSync(file,data,{flag:"wx"});records.set(id,{type:"voiceover",file,filename});return send(res,201,{voiceoverId:id});}
+ if(req.method==="POST" && url.pathname==="/api/projects"){const p=JSON.parse((await body(req,65536)).toString("utf8"));if(records.get(p.scriptId)?.type!=="script"||records.get(p.voiceoverId)?.type!=="voiceover")return send(res,400,{error:"Upload script and voiceover first"});if(!["9:16","16:9"].includes(p.format)||!["Hindi","English"].includes(p.language))return send(res,400,{error:"Invalid format or language"});const project={projectId:crypto.randomUUID(),scriptId:p.scriptId,voiceoverId:p.voiceoverId,format:p.format,language:p.language,status:"draft-awaiting-review"};records.set(project.projectId,{type:"project",...project});return send(res,201,project);}
+ return send(res,404,{error:"Not found"});
+ } catch(e) { if(!res.headersSent)send(res,e instanceof SyntaxError?400:500,{error:e.message||"Request failed"}); }
 });
-
-server.listen(3000, "0.0.0.0", () => {
-  console.log("Video Studio running on port 3000");
-});
+server.listen(Number(process.env.PORT||3000),"0.0.0.0",()=>console.log("Free Cloud Video Studio running"));
